@@ -12,7 +12,7 @@ class Node {
 for(const match of html.matchAll(/id="([^"]+)"/g))nodes.set(match[1],new Node(match[1]));
 const hits=[...html.matchAll(/<button id="([^"]+)" class="hit"/g)].map(m=>nodes.get(m[1]));
 const lamps=[...nodes.values()].filter(n=>n.id.startsWith('led-'));
-class Knob {constructor(node,number,spec,post){this.node=node;this.current=spec.value;this.spec=spec;this.post=post;}paint(v){this.current=v;}update(v){this.paint(v);}commit(v){this.paint(v);this.post({type:'edit',value:v});}}
+class Knob {constructor(node,number,spec,post){this.node=node;this.current=spec.value;this.spec=spec;this.post=post;}paint(v){this.current=v;}update(v){this.paint(v);}commit(v){this.post({type:'edit',value:v});this.paint(v);}change(v){this.post({type:'value',value:v});this.paint(v);}}
 class Simple {constructor(){}update(){}}
 const windowListeners={};
 const context=vm.createContext({document:{getElementById:id=>nodes.get(id),querySelectorAll:q=>q==='.hit'?hits:lamps},innerWidth:1227,innerHeight:589,addEventListener(k,f){(windowListeners[k]??=[]).push(f);},setInterval(){},setTimeout:f=>f(),performance:{now:()=>0},RavetControls:{Knob,Toggle:Simple,Choice:Simple},webkit:{messageHandlers:{ravet:{postMessage:m=>messages.push(m)}}}});
@@ -31,7 +31,9 @@ nodes.get('key-c').emit('pointerdown',{shiftKey:true});nodes.get('key-c').emit('
 evaluate('selection={pattern:3};editMode=0');nodes.get('function').emit('pointerdown',{shiftKey:true});nodes.get('function').emit('pointerup');assert.deepStrictEqual(actions().map(a=>a.slice(1,3)),[['key-e','press'],['clear','press'],['clear','release'],['key-e','release']]);evaluate('selection=null');
 nodes.get('key-down').emit('pointerdown',{shiftKey:true});edge('key-up');edge('key-up');edge('key-down');assert.deepStrictEqual(actions().map(a=>a.slice(1,3)),[['function','press'],['key-step','press'],['key-step','release'],['key-step','press'],['key-step','release'],['function','release']]);
 nodes.get('key-c').emit('pointerdown');nodes.get('key-c').emit('pointercancel');nodes.get('key-c').emit('lostpointercapture');assert.equal(actions().length,2);
-for(const [name,count] of [['mode',4],['pattern-group',7]]){for(let value=0;value<count;value++){evaluate(`selectors.get('${name}').commit(${value})`);assert.deepStrictEqual(actions()[0],[name,undefined,undefined,value]);}}
+for(const [name,count] of [['mode',4],['pattern-group',7]]){evaluate(`selectors.get('${name}').paint(${count-1})`);for(let value=0;value<count;value++){evaluate(`selectors.get('${name}').commit(${value})`);assert.deepStrictEqual(actions()[0],[name,undefined,undefined,value]);}}
+// Dragging within one detent must not resend the position: each post is a switch turn that stops and resets.
+for(const name of ['mode','pattern-group']){const k=`selectors.get('${name}')`;evaluate(`${k}.change(1)`);actions();for(let i=0;i<5;i++)evaluate(`${k}.change(1)`);assert.equal(actions().length,0);evaluate(`${k}.change(2)`);assert.deepStrictEqual(actions()[0],[name,undefined,undefined,2]);}
 evaluate('window.ravetUpdate({params:{12:1},leds:{run:1,"step-1":2},selection:{mode:3,editMode:1,group:0,track:0,section:"A",pattern:1,step:4}})');assert.equal(nodes.get('led-run').dataset.on,'1');assert.equal(nodes.get('led-step-1').dataset.on,'1');assert(nodes.get('status').textContent.includes('Pattern Write'));evaluate('window.ravetUpdate({leds:{}})');assert(lamps.every(l=>l.dataset.on==='0'));
 // Real host snapshots use one-based pattern numbers; every white key must form the CLEAR chord.
 for(const [i,key] of ['key-c','key-d','key-e','key-f','key-g','key-a','key-b','key-c-up'].entries()){
