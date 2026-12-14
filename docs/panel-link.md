@@ -1,12 +1,19 @@
 # Audio-thread front-panel link
 
-`dw303-engine::link::PanelLink` is shared by an `Arc` created in CLAP
-`new_shared`, the WebView callbacks, and `Dw303Engine::with_link` at activation.
-`new()` remains usable by offline renderers. Activation copies the last published
-memory, so deactivate/reactivate preserves edited patterns. Factory memory puts
+`dw303-engine::link::PanelLink` is shared by an `Arc` owned by the plug-in
+instance (`dw303_plugin::Dw303Instance`), its editor sessions, and every
+`Dw303Engine::with_link` processor the formats create.
+`new()` remains usable by offline renderers. A new processor copies the last
+published memory and panel editor state, so deactivate/reactivate (and every
+standalone Start and Stop) preserves edited patterns, the MODE position, the
+selection and the RUN latch. Factory memory puts
 the demo in group I, section A, pattern 1; all other memories use codec defaults.
 
-The audio engine owns `Memory` and `Editor`. At block start it attempts a pending
+The audio engine owns its working `Memory` and `Editor`. After every block it
+publishes the editor to the link (`publish_editor`: one `Mutex::try_lock`, a
+fixed-size copy, retried next block on contention); `Dw303Engine::with_link`
+starts from that copy (`PanelLink::editor`, main thread) and `prepare` restarts
+the clock when the copied latch is running. At block start it attempts a pending
 restore, then consumes at most 256 panel actions. It calls `Editor::action` and
 `apply_transport`; rendering calls `Editor::tick`. Preview outputs use a fixed
 256-command queue, preserving attack/release pairs received in the same block.
@@ -130,6 +137,10 @@ logical in JSON; JS resolves blink locally with a common 200 ms half-cycle
 (2.5 Hz), clearing missing lamps on each snapshot.
 
 ## Validation and remaining uncertainty
+
+The entries below were recorded with the 0.1.x CLAP crate, which has since been
+replaced by RAVET's generic export (`crates/dw303-plugin`); its tests and
+`crates/dw303-plugin/tests/panel.js` carry the protocol checks forward.
 
 - `cargo test --offline -p dw303-engine -p dw303-clap`: 7 engine and 17 CLAP tests
   pass. Tests cover concurrent queue ordering, full queues and both edges, all

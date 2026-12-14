@@ -1,10 +1,14 @@
-# DW-303 embedded CLAP editor
+# DW-303 panel editor
 
-The default `native-editor` feature embeds a Cocoa WebKit view using
-`ravet-webview` and `ravet-surface`. Other platforms retain the DSP adapter;
-`--no-default-features` also builds without native editor dependencies.
-Only Cocoa embedded views are advertised. Creation, attachment, resizing and
-teardown follow RAVET's gain-clap owner/callback implementation.
+The panel is the product editor of `crates/dw303-plugin`
+(`ravet_plugin::Editor`), so every format and the standalone app show the same
+page through RAVET's web view: Cocoa/WebKit on macOS, WebView2 on Windows and
+GTK/WebKitGTK on Linux (see [plugins.md](plugins.md)). `build.rs` inlines
+RAVET's web controls and theme (`ravet_surface::embed_web_controls`) at the
+page's `<!-- RAVET_CONTROLS -->` marker, and RAVET injects its editor client,
+which exposes `window.ravetPlugin`. Until 0.1.1 the CLAP crate and the native
+adapters each hosted the page with their own bridge; that code was removed
+when DW-303 moved to RAVET's generic export layer.
 
 The panel uses the original `media/DW-303_UI.svg` geometry, gradients and outlined
 lettering, including all 37 original SVG filters (section drop shadows and
@@ -14,10 +18,11 @@ transparent, the same size as its disc, and draws only the rotating grip and
 pointer inside the disc, so the original bezel ring stays visible. TEMPO is `param-8` (left) and VOLUME is `param-7`
 (right). The first build had them swapped. The assembled page, including RAVET controls and
 styles, remains below the 1 MiB inline limit. No remote resources load.
-Default size is 1227×589 logical points; width ranges from 818 to 2045 and height
-is rounded from the 1636:785 aspect ratio (393–981 points). The design canvas
-scales uniformly. CLAP resize hints advertise that ratio; size adjustment is
-bounded and idempotent, including rounded endpoint sizes.
+The editor opens at 1227×589 logical points. It is resizable from 818×393 (the
+0.1.x minimum) up to four times the declared size and keeps the panel's aspect
+ratio (`Editor::new(…).resizable().with_minimum_size(818, 393)
+.keeping_aspect_ratio()`, RAVET decision 0313). A host that imposes a size off
+that ratio still gets it, and the design canvas then letterboxes.
 
 ## Parameters and gestures
 
@@ -31,6 +36,15 @@ bounded and idempotent, including rounded endpoint sizes.
 | 11 | Quality | 0 Economy, 1 Full |
 | 12 | Run / Stop | 0 stopped, 1 running |
 
+Hosts show the knobs (IDs 1–7) on the panel's 0–10 scale
+(`with_display_range(0.0, 10.0)`; state and automation keep 0–1), and the
+switches by name: Saw/Square, Internal/Host/MIDI clock, Economy/Full and
+Stopped/Running, as 0.1.x did (`with_value_names`). RUN is
+`processor_editable`: when the panel's RUN/STOP or the sequencer's clock
+changes it inside the processor, the processor reports the value with
+`ravet_plugin::set_parameter` and hosts record it as an edit (RAVET decision
+0312).
+
 Parameter metadata and defaults come from the engine schema. Circuit taper
 remains in the circuit crates. Knobs use `RavetControls.Knob`, with its `--angle`
 scaled from the framework's 270° to 300° visual travel. Vertical drag, Shift fine
@@ -40,32 +54,20 @@ knob transport, with Shift/Alt ten times finer. All knobs have ARIA labels and
 framework slider roles; switches/selects and sequencer buttons use native
 accessible HTML controls. Assistive-technology behavior has not been audited.
 
-`ParameterAttachment` validates each edit and owns continuous gestures. A
-32-entry SPSC atomic queue carries complete edits or continuous begin/value/end
-commands. One gesture owns the producer at a time, and one slot is reserved for
-its end. Consumers perform at most 96 iterations, retain rejected output events
-and request another params flush (or process if HostParams is unavailable).
-Values apply to the engine/shared state only after the host accepts the CLAP
-value event. Audio process/active flush drains editor edits before host input;
-inactive flush invalidates queued edits when incoming host values change.
-Audio reflection requests a main-thread VALUES rescan. Restore generations drop
-stale edits while closing any already accepted begin. Per-parameter generation
-words and one-shot compare/exchange stop stale audio reflection overwriting a
-restore. No heap activity, locks or unbounded retry loops occur in this queue or
-its audio consumer. UI JSON, HTML assembly and snapshots allocate on the main
-thread. End delivery after destruction still depends on host scheduling.
-
-The Rust `Dw303Main` API exposes `edit_parameter`, `begin_parameter_gesture`,
-`update_parameter_gesture`, and `end_parameter_gesture` for future native control
-surfaces. Host/editor values refresh through the WebView snapshot callback;
-refresh does not submit edits. Individual parameter reads are atomic; a set of
-values is not a simultaneous audio-block snapshot.
+The page's `post` function turns each control message (`edit`, `begin`,
+`value`, `end` with a parameter ID) into a `window.ravetPlugin` call by key
+(`set`, `begin`, `update`, `end`; the `KEYS` table maps IDs 1–12 to the
+product's keys). RAVET's editor protocol validates, clamps and snaps the
+values, tracks gestures per parameter and delivers them to the host and the
+processor; see RAVET's `docs/plugin-export.md`. Host values come back as
+`values` events by key.
 
 ## Front-panel wire protocol
 
-Parameter messages retain the existing exact three-field `edit`, `begin`,
-`value`, `end` protocol, schema IDs and finite physical values. Panel messages
-now reach the audio-thread sequencer editor:
+Panel messages travel over the editor's product channel
+(`ravetPlugin.send`) to the instance's editor session
+(`dw303_plugin::panel::Session`), which validates them and queues them on the
+`PanelLink` for the audio-thread sequencer editor:
 
 ```json
 {"type":"panel","action":"button","key":"key-c","edge":"press"}
@@ -77,17 +79,19 @@ now reach the audio-thread sequencer editor:
 
 Button objects require exactly four fields; selector objects exactly three.
 Unknown keys/edges/actions, missing or extra fields, fractional/negative/out of
-range values, and messages over 4096 bytes reject before queueing. MODE accepts
+range values reject before queueing (RAVET limits editor messages to 64 KiB). MODE accepts
 0..3, PATT.GROUP 0..6, section 0..1. MODE labels are Track Write, Track Play,
 Pattern Play, Pattern Write; section 0/1 is A/B. PATT.GROUP emits a track detent
-whose paired group also selects pattern memory. Native adapters may use
-`Dw303Main::panel_action`; queue fullness is reported without waiting.
+whose paired group also selects pattern memory. A full queue is reported as
+the panel error without waiting.
 
 Pointer down/up, cancel/lost capture, keyboard Enter/Space down/up, blur and
 assistive-technology click activation submit distinct physical edges. RUN/STOP
-submits a panel edge, and RUN parameter 12 reflects the clock through CLAP's
-existing parameter refresh. MODE and PATT.GROUP remain local rotary controls,
-never CLAP parameter IDs 100/101. Snapshot selection drives their values and
+submits a panel edge. The RUN lamp and button state follow the engine's
+published display (`running`); the host's RUN parameter 12 is not updated by
+panel or sequencer changes (a RAVET gap, see [plugins.md](plugins.md)). MODE and PATT.GROUP remain local rotary controls,
+never CLAP parameter IDs 100/101. The session's panel message (`leds`, `selection`, `running`, `error`, sent
+whenever it changes) drives their values and
 mode/group/section/pattern/step status text. The supplied artwork's mismatched
 hit-target semantic labels and Tempo/Volume bindings are corrected in JS;
 layout and CSS are unchanged.
@@ -100,10 +104,10 @@ JSON construction and display work remain on the main thread.
 See [panel-link.md](panel-link.md) for thread contracts, precise physical lamp
 and button mappings, state v2/v1 behavior, test evidence, all VERIFY items and
 remaining limitations. The JS wiring probe is
-`node crates/dw303-clap/tests/panel.js`. `python3 editor/verify.py` still assembles
-the exact RAVET page; native WebKit rendering currently fails under the sandbox
-with launchservices/file sandbox-extension errors and a timeout. Run it outside
-the sandbox to verify actual WebKit layout, controls and screenshot output.
+`node crates/dw303-plugin/tests/panel.js` (RAVET's client and widgets stubbed).
+`python3 editor/verify.py` assembles the page from a RAVET checkout beside this
+repository and checks layout, controls and the state handler in hidden WebKit
+(passed on macOS on 11 December 2026, outside the sandbox).
 
 Manual host checks remain: panel alignment at 50%, 75% and 125%, drag/Shift/Alt,
 wheel, keyboard/defaults, automation gestures, restore while editing, and

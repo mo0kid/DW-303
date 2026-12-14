@@ -22,72 +22,50 @@ generic controls.
 
 ## Building from source
 
-DW-303 is built on [RAVET](https://github.com/mo0kid/ravet), which must be
-checked out next to this repository. You need Rust 1.88 or later, Python
-3.11+, CMake 3.25+ and Ninja on every platform.
+DW-303 is a [RAVET](https://github.com/mo0kid/ravet) product: one
+`ravet_plugin::PluginExport` description (`crates/dw303-plugin`) from which
+RAVET's generic export layer builds the CLAP, VST3, AU, AAX and LV2 plug-ins
+and the standalone app. DW-303 has no per-format code of its own. RAVET is a
+Cargo Git dependency on the RAVET `v0.2.0` release tag.
+
+You need Rust 1.88 or later, Python 3.11+, CMake 3.25+ and a C++17 compiler,
+plus a RAVET checkout at the revision `Cargo.lock` pins (its bundle tool and
+C++ adapters build the VST3, AU, AAX and LV2 bundles).
 
 ```sh
 git clone https://github.com/mo0kid/ravet.git
 git clone https://github.com/mo0kid/DW-303.git
 cd DW-303
 cargo test --workspace
+cargo run -p dw303-plugin --features standalone --bin DW-303   # standalone app
 ```
 
-The VST3, AU, AAX and LV2 adapters also need the format SDKs in
-`target/sdks`; [docs/plugins.md](docs/plugins.md) lists them per platform.
-`scripts/bundle-plugins.py` builds every format for the platform it runs on
-and stages it under `target/plugins`; `--check` also runs the VST3 validator
-and the AU/LV2 smoke hosts.
-
-### macOS
-
-Xcode command-line tools (`xcode-select --install`), then:
+Format SDKs come from RAVET's SDK settings (`ravet-sdks.toml` or
+`RAVET_*_SDK` environment variables; see RAVET's `docs/bundle-plugin.md`).
+Then, with the RAVET checkout at the pinned revision:
 
 ```sh
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
-python3 scripts/bundle-plugins.py --universal --check
-installer/build-mac-installer.sh       # signed .pkg inside a .dmg
+python3 scripts/bundle-plugins.py --ravet ../ravet --check
 ```
 
-`scripts/bundle-clap.py` and `scripts/bundle-app.py` build just the CLAP
-bundle or the standalone `DW-303.app`.
+builds every format for the platform it runs on, runs RAVET's validators and
+stages the bundles under `target/plugins`. `--universal` builds both macOS
+architectures; `--cross-windows` cross-builds the Windows set on Linux.
+`scripts/bundle-app.py` builds just the macOS `DW-303.app`.
 
-### Windows
+Installers: `installer/build-mac-installer.sh` (signed `.pkg` inside a
+`.dmg`), `installer/build-windows-installer.ps1` or
+`installer/build-windows-installer.sh` (Inno Setup), and
+`installer/build-linux-tarball.sh`. Linux builds need `build-essential cmake
+pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libjson-glib-dev
+libasound2-dev` (Debian/Ubuntu names).
 
-Visual Studio 2022 Build Tools ("Desktop development with C++"), Rust with the
-MSVC toolchain, and [Inno Setup 6.3+](https://jrsoftware.org/isinfo.php) for the
-installer. Extract the `Microsoft.Web.WebView2` NuGet package into
-`target/sdks/WebView2`, then from a Developer PowerShell for VS 2022:
-
-```powershell
-py -3 scripts\bundle-plugins.py --check
-powershell -ExecutionPolicy Bypass -File installer\build-windows-installer.ps1 -SkipBuild
-```
-
-The released installer is cross-built on Linux with MinGW-w64 and Inno Setup
-under Wine (`python3 scripts/bundle-plugins.py --cross-windows`, then
-`installer/build-windows-installer.sh`); see [docs/plugins.md](docs/plugins.md)
-for the Docker image.
-
-### Linux
-
-```sh
-sudo apt install build-essential cmake ninja-build pkg-config \
-  libgtk-3-dev libwebkit2gtk-4.1-dev libjson-glib-dev libasound2-dev
-python3 scripts/bundle-plugins.py --check
-installer/build-linux-tarball.sh --skip-build
-```
-
-Release tarballs are built in `installer/linux/release.Dockerfile` (Ubuntu
-22.04) so they run on any distribution with glibc 2.35 or later.
-
-Fedora: `gcc-c++ cmake ninja-build pkgconf-pkg-config gtk3-devel
-webkit2gtk4.1-devel json-glib-devel alsa-lib-devel`. Arch: `base-devel cmake
-ninja gtk3 webkit2gtk-4.1 json-glib alsa-lib`.
-
-See [docs/standalone.md](docs/standalone.md), [docs/editor.md](docs/editor.md)
-and [docs/sequencer.md](docs/sequencer.md) for details, and
-[docs/circuit](docs/circuit) for the circuit models and how they were fitted.
+Saved sessions and presets from DW-303 0.1.x load in CLAP, VST3 and the
+standalone app; AU, AAX and LV2 sessions from 0.1.x do not yet restore fully.
+See [docs/plugins.md](docs/plugins.md) for formats, state compatibility,
+validation evidence and known limits, [docs/standalone.md](docs/standalone.md),
+[docs/editor.md](docs/editor.md) and [docs/sequencer.md](docs/sequencer.md),
+and [docs/circuit](docs/circuit) for the circuit models and how they were fitted.
 
 ## License
 

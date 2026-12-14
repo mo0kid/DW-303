@@ -76,12 +76,8 @@ $Required = @(
     'LICENSE.txt',
     'THIRD-PARTY.txt',
     'VST3\DW-303.vst3\Contents\x86_64-win\DW-303.vst3',
-    'VST3\DW-303.vst3\Contents\x86_64-win\WebView2Loader.dll',
-    'VST3\DW-303.vst3\Contents\Resources\LICENSE.txt',
     'CLAP\DW-303.clap',
-    'CLAP\WebView2Loader.dll',
-    'Standalone\DW-303.exe',
-    'Standalone\WebView2Loader.dll'
+    'Standalone\DW-303.exe'
 )
 $Missing = @($Required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Stage $_) -PathType Leaf) })
 if ($Missing.Count -gt 0) {

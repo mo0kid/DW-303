@@ -6,9 +6,7 @@ members = [
     "crates/dw303-sequencer",
     "crates/dw303-voice",
     "crates/dw303-engine",
-    "crates/dw303-clap",
-    "crates/dw303-standalone",
-    "crates/dw303-native",
+    "crates/dw303-plugin",
     "tools/dw303-render",
     "tools/dw303-capture",
 ]
@@ -22,7 +20,13 @@ publish = false
 
 [workspace.dependencies]
 libm = { version = "=0.2.16", default-features = false }
-ravet-foundation = { git = "https://github.com/mo0kid/ravet", tag = "v0.1.1" }
+# RAVET 0.2.0, by release tag.
+ravet-plugin = { git = "https://github.com/mo0kid/ravet", tag = "v0.2.0" }
+ravet-foundation = { git = "https://github.com/mo0kid/ravet", tag = "v0.2.0" }
+ravet-signal = { git = "https://github.com/mo0kid/ravet", tag = "v0.2.0" }
+ravet-surface = { git = "https://github.com/mo0kid/ravet", tag = "v0.2.0" }
+ravet-device = { git = "https://github.com/mo0kid/ravet", tag = "v0.2.0", default-features = false }
+ravet-midi-device = { git = "https://github.com/mo0kid/ravet", tag = "v0.2.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

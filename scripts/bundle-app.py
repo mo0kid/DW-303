@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build a local macOS DW-303.app and verify its ad-hoc signature (Python 3.11+)."""
+"""Build a local macOS DW-303.app (RAVET's standalone runner, `dw303-plugin`
+with the `standalone` feature) and verify its ad-hoc signature (Python 3.11+)."""
 import argparse
 import json
 import pathlib
@@ -11,7 +12,7 @@ import tempfile
 import tomllib
 
 NAME = "DW-303"
-CRATE = "dw303-standalone"
+CRATE = "dw303-plugin"
 BUNDLE_ID = "co.djwaudio.dw303.app"
 
 
@@ -20,7 +21,7 @@ def bundle(profile: str) -> pathlib.Path:
     if sys.platform != "darwin":
         raise SystemExit("DW-303.app requires macOS and Xcode command-line tools")
     root = pathlib.Path(__file__).resolve().parents[1]
-    command = ["cargo", "build", "--offline", "-p", CRATE,
+    command = ["cargo", "build", "--offline", "--locked", "-p", CRATE, "--features", "standalone",
                "--bin", NAME, "--message-format=json-render-diagnostics"]
     if profile == "release":
         command.append("--release")

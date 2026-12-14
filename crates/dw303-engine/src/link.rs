@@ -1,5 +1,10 @@
 //! Bounded front-panel exchange. Producers serialize on the main thread; only
 //! one audio consumer/publisher may use a link. Audio mutex access never waits.
+//!
+//! The link belongs to the plug-in instance and outlives processors, so it
+//! also keeps the panel editor's state (mode, selection, transport latch):
+//! each processor publishes it after every block and a new processor starts
+//! from it ([`PanelLink::editor`]).
 pub use dw303_sequencer::edit::{Button, Editor, Led, Leds, Mode, PanelAction};
 pub use dw303_sequencer::{Memory, Section};
 use std::sync::{
@@ -46,6 +51,7 @@ pub struct PanelLink {
     memory: Mutex<Memory>,
     pending: Mutex<Option<Memory>>,
     generation: AtomicU32,
+    editor: Mutex<Editor>,
 }
 impl Default for PanelLink {
     fn default() -> Self {
@@ -66,6 +72,7 @@ impl PanelLink {
             memory: Mutex::new(crate::factory_memory()),
             pending: Mutex::new(None),
             generation: AtomicU32::new(0),
+            editor: Mutex::new(Editor::new()),
         }
     }
     /// Submit one action without waiting. Concurrent producers receive `Full`.
@@ -135,6 +142,25 @@ impl PanelLink {
         }
         *seen = self.generation.load(Ordering::Acquire);
         slot.take()
+    }
+    /// Audio publisher: one nonblocking attempt to keep the panel editor's
+    /// state for the next processor. Retry next block on false. Copies a
+    /// fixed-size value; never allocates.
+    pub fn publish_editor(&self, editor: &Editor) -> bool {
+        if let Ok(mut slot) = self.editor.try_lock() {
+            slot.clone_from(editor);
+            true
+        } else {
+            false
+        }
+    }
+    /// Main thread, when creating a processor: the panel editor state last
+    /// published (power-on state before any processor ran).
+    pub fn editor(&self) -> Editor {
+        self.editor
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
     /// Audio publisher: publish LEDs and status as one sequence.
     pub fn publish_display(&self, editor: &Editor, memory: &Memory, running: bool) {

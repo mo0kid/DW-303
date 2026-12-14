@@ -39,6 +39,11 @@ case "$bundle" in
       --in "$bundle" --out "$bundle"
     ;;
   *)
+    # RAVET's bundles carry nested libraries (the AU's Frameworks, the VST3's
+    # product library); sign them before the bundle that seals them.
+    while IFS= read -r -d '' nested; do
+      sign "$nested"
+    done < <(find "$bundle/Contents" -type f \( -name '*.dylib' -o -name '*.so' \) -print0)
     sign "$bundle"
     ;;
 esac

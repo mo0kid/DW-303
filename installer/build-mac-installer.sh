@@ -19,7 +19,8 @@
 #                             PACE signing for AAX (see scripts/sign-macos.sh)
 #   SKIP_SIGN=1               unsigned local test build (AAX will not load in Pro Tools)
 #   SKIP_AAX=1                leave AAX out (for example, before PACE is set up)
-#   SDK_ROOT                  external SDKs (default: target/sdks)
+#   RAVET_CHECKOUT            RAVET checkout at the pinned revision (default: ../ravet);
+#                             format SDKs come from RAVET's SDK settings
 #
 # Settings may also live in ~/.config/djwaudio/dw303-signing.env (or the file
 # named by DW303_SIGNING_ENV), which is sourced first; keep it out of the repo.
@@ -43,7 +44,7 @@ rm -rf "$WORK" "$PKG" "$DMG"
 mkdir -p "$WORK" "$OUT"
 
 if ! truthy "${SKIP_BUILD:-}"; then
-  python3 "$ROOT/scripts/bundle-plugins.py" --universal --check --sdk-root "${SDK_ROOT:-$ROOT/target/sdks}"
+  python3 "$ROOT/scripts/bundle-plugins.py" --universal --check --ravet "${RAVET_CHECKOUT:-$ROOT/../ravet}"
 fi
 
 # kind|bundle|install location|title
@@ -74,8 +75,10 @@ for entry in "${COMPONENTS[@]}"; do
   /usr/bin/ditto --noextattr --norsrc "$source" "$root$location/$name"
   if ! truthy "${SKIP_SIGN:-}"; then
     if [[ "$kind" == lv2 ]]; then
-      # LV2 bundles are plain directories; sign the binary inside.
-      codesign --force --timestamp --options runtime --sign "${DW303_SIGN_IDENTITY:-Developer ID Application}" "$root$location/$name/dw-303.dylib"
+      # LV2 bundles are plain directories; sign the binaries inside.
+      while IFS= read -r -d '' binary; do
+        codesign --force --timestamp --options runtime --sign "${DW303_SIGN_IDENTITY:-Developer ID Application}" "$binary"
+      done < <(find "$root$location/$name" -type f \( -name '*.dylib' -o -name '*.so' \) -print0)
     else
       "$ROOT/scripts/sign-macos.sh" "$root$location/$name"
     fi

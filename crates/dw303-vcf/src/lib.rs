@@ -176,11 +176,12 @@ pub struct Vcf {
 impl Vcf {
     /// Construct without allocation. Invalid component values use nominal values.
     pub fn new(mut c: Components) -> Self {
-        for i in 0..4 {
-            c.ladder_capacitance[i] = positive(
-                c.ladder_capacitance[i],
-                Components::NOMINAL.ladder_capacitance[i],
-            );
+        for (value, nominal) in c
+            .ladder_capacitance
+            .iter_mut()
+            .zip(Components::NOMINAL.ladder_capacitance)
+        {
+            *value = positive(*value, nominal);
         }
         macro_rules! sanitize_array {
             ($field:ident) => {

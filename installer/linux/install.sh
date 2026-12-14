@@ -253,6 +253,8 @@ fi
 ensure_dir "$LIB_DIR"
 [ -e "$VST3_SRC" ] && install_item "$VST3_SRC" "$VST3_DIR/DW-303.vst3"
 [ -e "$CLAP_SRC" ] && install_item "$CLAP_SRC" "$CLAP_DIR/DW-303.clap"
+# RAVET's licence notices ship beside the single-file CLAP.
+[ -e "$CLAP_SRC" ] && [ -d "$HERE/CLAP/DW-303 notices" ] && install_item "$HERE/CLAP/DW-303 notices" "$CLAP_DIR/DW-303 notices"
 [ -e "$LV2_SRC" ] && install_item "$LV2_SRC" "$LV2_DIR/dw-303.lv2"
 
 if [ -e "$APP_SRC" ]; then

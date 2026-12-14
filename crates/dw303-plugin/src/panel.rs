@@ -1,18 +1,23 @@
-//! CLAP-compatible panel protocol, kept local to respect crate ownership.
-use crate::json::Value;
-use dw303_engine::link::{Button, Display, Led, Mode, PanelAction, Section};
+//! The front panel over the editor's product channel.
+//!
+//! The page sends physical panel edges as `product` messages
+//! (`{"type":"panel","action":…}`); the session validates them and queues them
+//! on the instance's [`PanelLink`] for the audio-thread panel editor. Lamps,
+//! selection and transport return as `product` messages whenever they change.
+use dw303_engine::link::{Button, Display, Led, Mode, PanelAction, PanelLink, Section};
+use ravet_plugin::EditorSession;
+use serde_json::{Map, Value, json};
+use std::sync::Arc;
+
 /// Validate every field before sending a physical edge to the audio editor.
+/// `Ok(None)` means the message is not a panel message.
 /// VERIFY: seven selector detents share groups as tracks 1/2, 3/4, 5/6, 7;
 /// original pattern-mode switch wiring still needs comparison.
-pub(crate) fn parse_panel(text: &str) -> Result<Option<PanelAction>, &'static str> {
-    if text.len() > 4096 {
-        return Err("Editor message too large");
-    }
-    let value: Value = crate::json::parse(text).map_err(|_| "Invalid editor message")?;
+pub fn parse_panel(value: &Value) -> Result<Option<PanelAction>, &'static str> {
+    let object = value.as_object().ok_or("Invalid editor message")?;
     if value["type"] != "panel" {
         return Ok(None);
     }
-    let object = value.as_object().ok_or("Invalid panel message")?;
     let action = value["action"].as_str().ok_or("Invalid panel action")?;
     if matches!(action, "mode" | "pattern-group" | "section") {
         if object.len() != 3 || !object.contains_key("value") {
@@ -76,6 +81,7 @@ pub(crate) fn parse_panel(text: &str) -> Result<Option<PanelAction>, &'static st
         _ => return Err("Invalid button edge"),
     }))
 }
+
 fn lamp(l: Led) -> u8 {
     match l {
         Led::Off => 0,
@@ -83,6 +89,7 @@ fn lamp(l: Led) -> u8 {
         Led::Blink => 2,
     }
 }
+
 fn combine(a: Led, b: Led) -> Led {
     if a == Led::On || b == Led::On {
         Led::On
@@ -92,17 +99,19 @@ fn combine(a: Led, b: Led) -> Led {
         Led::Off
     }
 }
+
+/// Lamp states by artwork lamp ID (`led-<id>` in the page): 0 off, 1 on, 2 blinking.
 /// VERIFY: shared lamps follow artwork positions; firmware multiplexing needs hardware comparison.
-pub(crate) fn panel_lamps(d: Display) -> std::collections::BTreeMap<String, Value> {
+pub fn panel_lamps(d: Display) -> Map<String, Value> {
     let l = d.leds;
-    let mut map = std::collections::BTreeMap::new();
+    let mut map = Map::new();
     for (name, led) in [
         ("run", if d.running { Led::On } else { Led::Off }),
         ("pitch-c", l.modes[0]),
         ("function", l.modes[1]),
         ("pattern", l.modes[2]),
     ] {
-        map.insert(name.into(), Value::Number(f64::from(lamp(led))));
+        map.insert(name.into(), json!(lamp(led)));
     }
     for (name, n) in [
         ("c-sharp", 1),
@@ -111,26 +120,92 @@ pub(crate) fn panel_lamps(d: Display) -> std::collections::BTreeMap<String, Valu
         ("g-sharp", 8),
         ("a-sharp", 10),
     ] {
-        map.insert(
-            format!("pitch-{name}"),
-            Value::Number(f64::from(lamp(l.pitch[n]))),
-        );
+        map.insert(format!("pitch-{name}"), json!(lamp(l.pitch[n])));
     }
     for (i, n) in [0, 2, 4, 5, 7, 9, 11, 12].into_iter().enumerate() {
         map.insert(
             format!("step-{}", i + 1),
-            Value::Number(f64::from(lamp(combine(l.pitch[n], l.selectors[i])))),
+            json!(lamp(combine(l.pitch[n], l.selectors[i]))),
         );
     }
     for (i, led) in l.modifiers.into_iter().enumerate() {
         map.insert(
             format!("step-{}", i + 9),
-            Value::Number(f64::from(lamp(if i >= 2 && d.edit_mode == 0 {
+            json!(lamp(if i >= 2 && d.edit_mode == 0 {
                 l.sections[i - 2]
             } else {
                 led
-            }))),
+            })),
         );
     }
     map
+}
+
+/// The `product` message describing the panel: lamps, selection, transport
+/// and the last panel error.
+pub fn display_message(d: Display, error: Option<&str>) -> Value {
+    json!({
+        "leds": panel_lamps(d),
+        "selection": {
+            "mode": d.mode,
+            "group": d.group,
+            "track": d.track,
+            "section": if d.section_b { "B" } else { "A" },
+            "pattern": d.pattern + 1,
+            "step": d.step + 1,
+            "editMode": d.edit_mode,
+        },
+        "running": d.running,
+        "error": error,
+    })
+}
+
+/// The product channel of one open editor page.
+pub struct Session {
+    link: Arc<PanelLink>,
+    display: Display,
+    error: Option<&'static str>,
+    sent: Option<Value>,
+}
+
+impl Session {
+    /// A session for a newly loaded page; it sends the panel on the first poll.
+    pub fn new(link: Arc<PanelLink>) -> Self {
+        Self {
+            link,
+            // Until the engine publishes, show the power-on selection.
+            display: Display {
+                mode: 2,
+                ..Display::default()
+            },
+            error: None,
+            sent: None,
+        }
+    }
+}
+
+impl EditorSession for Session {
+    fn message(&mut self, data: &Value) -> Option<Value> {
+        self.error = match parse_panel(data) {
+            Ok(Some(action)) => self
+                .link
+                .push(action)
+                .err()
+                .map(|_| "Panel queue full; repeat the edge"),
+            Ok(None) => Some("Unknown editor message"),
+            Err(error) => Some(error),
+        };
+        None
+    }
+    fn update(&mut self) -> Option<Value> {
+        if let Some(display) = self.link.display() {
+            self.display = display;
+        }
+        let message = display_message(self.display, self.error);
+        if self.sent.as_ref() == Some(&message) {
+            return None;
+        }
+        self.sent = Some(message.clone());
+        Some(message)
+    }
 }

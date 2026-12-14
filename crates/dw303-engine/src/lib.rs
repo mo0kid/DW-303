@@ -1,7 +1,16 @@
 //! The DW-303 processor shared by every plug-in format and the standalone app:
 //! sequencer -> circuit voice, with parameters applied sample-accurately.
 //!
-//! Pattern memory and the original panel editor live on the audio thread.
+//! Pattern memory and the original panel editor run on the audio thread. With
+//! a [`PanelLink`], both are also kept in the link, which belongs to the
+//! plug-in instance: a processor created later (every reactivation in a
+//! host, every Start and Stop in the standalone app) continues with the same
+//! memory, mode, selection and transport latch.
+//!
+//! RUN ([`params::RUN`]) is changed by the processor itself when the panel's
+//! RUN/STOP or the sequencer's clock starts or stops playback. The processor
+//! reports such changes as output events ([`ravet_plugin::set_parameter`]),
+//! so hosts and saved sessions follow.
 pub mod factory;
 pub mod link;
 pub mod params;
@@ -30,6 +39,9 @@ pub struct Dw303Engine {
     link: Option<Arc<PanelLink>>,
     memory_generation: u32,
     dirty: bool,
+    /// RUN as the host last knows it: its own last value, or the last value
+    /// this processor reported.
+    reported_run: f32,
     last_command: VoiceCommand,
     preview_active: bool,
     previews: [VoiceCommand; link::CAPACITY],
@@ -68,6 +80,7 @@ impl Dw303Engine {
             link: None,
             memory_generation: 0,
             dirty: true,
+            reported_run: 0.0,
             last_command: VoiceCommand::default(),
             preview_active: false,
             previews: [VoiceCommand::default(); link::CAPACITY],
@@ -77,14 +90,21 @@ impl Dw303Engine {
         }
     }
 
-    /// Construct with a shared front-panel exchange.
+    /// Construct with a shared front-panel exchange, continuing from the
+    /// memory and panel editor state the link holds.
     pub fn with_link(link: Arc<PanelLink>) -> Self {
         let memory = link.memory();
-        Self {
+        let editor = link.editor();
+        let mut engine = Self {
             memory,
+            editor,
             link: Some(link),
             ..Self::new()
-        }
+        };
+        let running = f32::from(engine.editor.running());
+        let _ = engine.params.set(params::RUN, running);
+        engine.reported_run = running;
+        engine
     }
 
     /// Last sequencer/preview command supplied to the voice (MIDI note is pre-offset).
@@ -120,6 +140,9 @@ impl Dw303Engine {
                     && let Some(value) = params::DESCRIPTORS[index].range.canonicalize(value)
                 {
                     let _ = self.params.set(id, value);
+                    if id == params::RUN {
+                        self.reported_run = value;
+                    }
                     if id == params::RUN && (value >= 0.5) != self.editor.running() {
                         self.panel_action(PanelAction::Press(Button::RunStop));
                         self.panel_action(PanelAction::Release(Button::RunStop));
@@ -265,6 +288,10 @@ impl Processor for Dw303Engine {
             .map_err(|_| PrepareError::InvalidSampleRate)?;
 
         self.update_controls();
+        // A panel editor continued from the link may be running already.
+        if self.editor.running() && !self.sequencer.clock.is_running() {
+            self.sequencer.clock.start();
+        }
         self.voice.reset();
         self.config = Some(config);
         Ok(())
@@ -316,9 +343,19 @@ impl Processor for Dw303Engine {
         }
         let running = self.sequencer.clock.is_running();
         self.reflect_transport();
-        let _ = self.params.set(params::RUN, f32::from(running));
+        let run = f32::from(running);
+        let _ = self.params.set(params::RUN, run);
+        // Report RUN when it differs from the host's value; without room for
+        // the event (a host-less caller), try again next block.
+        if run != self.reported_run
+            && ravet_plugin::set_parameter(block, frames.saturating_sub(1), params::RUN, run)
+                .is_ok()
+        {
+            self.reported_run = run;
+        }
         if let Some(link) = &self.link {
             link.publish_display(&self.editor, &self.memory, running);
+            let _ = link.publish_editor(&self.editor);
         }
         ProcessStatus::Continue
     }
@@ -388,6 +425,7 @@ pub fn factory_memory() -> Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dw303_sequencer::Section;
     use link::Mode;
     use ravet_foundation::{AudioBuffer, AudioLayout, Event, Transport};
     fn tap(link: &PanelLink, button: Button) {
@@ -482,6 +520,85 @@ mod tests {
         render(&mut engine);
         assert!(!engine.last_command().gate);
         assert!(!link.display().unwrap().running);
+    }
+    /// Render one block with room for output events; returns the RUN values
+    /// the processor reported.
+    fn render_reporting(engine: &mut Dw303Engine) -> Vec<f32> {
+        let mut left = [0.0; 64];
+        let mut right = [0.0; 64];
+        let mut outputs = [&mut left[..], &mut right[..]];
+        let audio = AudioBuffer::separate(&[], &mut outputs, 64).unwrap();
+        let mut storage = [Event {
+            frame_offset: 0,
+            data: EventData::ParameterValue {
+                id: params::RUN,
+                value: 0.0,
+            },
+        }; 8];
+        let mut block = ProcessBlock::new(audio, &[], Transport::default());
+        block.output_events = Some(ravet_foundation::OutputEvents::new(&mut storage, 64));
+        assert_eq!(engine.process(&mut block), ProcessStatus::Continue);
+        block
+            .output_events
+            .unwrap()
+            .as_slice()
+            .iter()
+            .map(|event| match event.data {
+                EventData::ParameterValue { id, value } if id == params::RUN => value,
+                other => panic!("unexpected output {other:?}"),
+            })
+            .collect()
+    }
+    #[test]
+    fn run_changes_are_reported_and_panel_state_outlives_the_processor() {
+        let config = ProcessConfig::new(48000.0, 64, 128, AudioLayout::STEREO_INSTRUMENT)
+            .unwrap()
+            .with_output_events(8);
+        let link = Arc::new(PanelLink::new());
+        let mut engine = Dw303Engine::with_link(link.clone());
+        engine.prepare(config).unwrap();
+        engine.apply(EventData::ParameterValue {
+            id: params::SYNC_MODE,
+            value: 0.0,
+        });
+        assert!(render_reporting(&mut engine).is_empty());
+        link.push(PanelAction::Mode(Mode::PatternWrite)).unwrap();
+        link.push(PanelAction::Mode(Mode::PatternPlay)).unwrap();
+        link.push(PanelAction::Section(Section::B)).unwrap();
+        tap(&link, Button::RunStop);
+        // The panel's RUN/STOP reaches the host once.
+        assert_eq!(render_reporting(&mut engine), [1.0]);
+        assert!(render_reporting(&mut engine).is_empty());
+        let selection = engine.editor.selection();
+        drop(engine);
+
+        // A new processor (host reactivation, standalone Start or Stop)
+        // continues the panel: selection and transport latch.
+        let mut engine = Dw303Engine::with_link(link.clone());
+        assert_eq!(engine.editor.selection(), selection);
+        assert!(engine.editor.running());
+        engine.prepare(config).unwrap();
+        engine.apply(EventData::ParameterValue {
+            id: params::SYNC_MODE,
+            value: 0.0,
+        });
+        // The host's RUN (1) matches: nothing to report, and it keeps playing.
+        engine.apply(EventData::ParameterValue {
+            id: params::RUN,
+            value: 1.0,
+        });
+        assert!(render_reporting(&mut engine).is_empty());
+        assert!(link.display().unwrap().running);
+        tap(&link, Button::RunStop);
+        assert_eq!(render_reporting(&mut engine), [0.0]);
+        assert!(!link.display().unwrap().running);
+        // A host's own RUN change is not reported back.
+        engine.apply(EventData::ParameterValue {
+            id: params::RUN,
+            value: 1.0,
+        });
+        assert!(render_reporting(&mut engine).is_empty());
+        assert!(link.display().unwrap().running);
     }
     /// Tempo automation while the internal clock runs must not repeat or drop
     /// steps: every step boundary advances exactly once (user report: tempo

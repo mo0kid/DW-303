@@ -55,8 +55,8 @@ fn analytic(c: Components, current: f64, f: f64, p: f64) -> f64 {
         .add(h27.scale(0.25 * conductance[1]));
     let mut prev = Complex(1.0, 0.0);
     let mut det = Complex(g, w * c.ladder_capacitance[0]);
-    for i in 1..4 {
-        let mut diag = Complex(2.0 * g, w * c.ladder_capacitance[i]);
+    for (i, capacitance) in c.ladder_capacitance.iter().enumerate().skip(1) {
+        let mut diag = Complex(2.0 * g, w * capacitance);
         if i == 3 {
             diag = diag.add(load);
         }

@@ -1,5 +1,6 @@
 // Dependency-free probe of DW-303's custom wiring; RAVET widgets are stubbed.
-// Run: node crates/dw303-clap/tests/panel.js
+// Run from the repository root: node crates/dw303-plugin/tests/panel.js
+// RAVET's editor client is stubbed as window.ravetPlugin.
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('editor/index.html','utf8'),nodes=new Map(),messages=[];
 class Node {
@@ -15,7 +16,7 @@ const lamps=[...nodes.values()].filter(n=>n.id.startsWith('led-'));
 class Knob {constructor(node,number,spec,post){this.node=node;this.current=spec.value;this.spec=spec;this.post=post;}paint(v){this.current=v;}update(v){this.paint(v);}commit(v){this.post({type:'edit',value:v});this.paint(v);}change(v){this.post({type:'value',value:v});this.paint(v);}}
 class Simple {constructor(){}update(){}}
 const windowListeners={};
-const context=vm.createContext({document:{getElementById:id=>nodes.get(id),querySelectorAll:q=>q==='.hit'?hits:lamps},innerWidth:1227,innerHeight:589,addEventListener(k,f){(windowListeners[k]??=[]).push(f);},setInterval(){},setTimeout:f=>f(),performance:{now:()=>0},RavetControls:{Knob,Toggle:Simple,Choice:Simple},webkit:{messageHandlers:{ravet:{postMessage:m=>messages.push(m)}}}});
+const context=vm.createContext({document:{getElementById:id=>nodes.get(id),querySelectorAll:q=>q==='.hit'?hits:lamps},innerWidth:1227,innerHeight:589,addEventListener(k,f){(windowListeners[k]??=[]).push(f);},setInterval(){},setTimeout:f=>f(),performance:{now:()=>0},RavetControls:{Knob,Toggle:Simple,Choice:Simple},ravetPlugin:{edits:[],listeners:{},send(m){messages.push(m);},set(k,v){this.edits.push(['set',k,v]);},begin(k){this.edits.push(['begin',k]);},update(k,v){this.edits.push(['update',k,v]);},end(k){this.edits.push(['end',k]);},on(type,f){(this.listeners[type]??=[]).push(f);}}});
 context.window=context;
 vm.runInContext(html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>')),context);
 function evaluate(code){return vm.runInContext(code,context);}
@@ -34,10 +35,10 @@ nodes.get('key-c').emit('pointerdown');nodes.get('key-c').emit('pointercancel');
 for(const [name,count] of [['mode',4],['pattern-group',7]]){evaluate(`selectors.get('${name}').paint(${count-1})`);for(let value=0;value<count;value++){evaluate(`selectors.get('${name}').commit(${value})`);assert.deepStrictEqual(actions()[0],[name,undefined,undefined,value]);}}
 // Dragging within one detent must not resend the position: each post is a switch turn that stops and resets.
 for(const name of ['mode','pattern-group']){const k=`selectors.get('${name}')`;evaluate(`${k}.change(1)`);actions();for(let i=0;i<5;i++)evaluate(`${k}.change(1)`);assert.equal(actions().length,0);evaluate(`${k}.change(2)`);assert.deepStrictEqual(actions()[0],[name,undefined,undefined,2]);}
-evaluate('window.ravetUpdate({params:{12:1},leds:{run:1,"step-1":2},selection:{mode:3,editMode:1,group:0,track:0,section:"A",pattern:1,step:4}})');assert.equal(nodes.get('led-run').dataset.on,'1');assert.equal(nodes.get('led-step-1').dataset.on,'1');assert(nodes.get('status').textContent.includes('Pattern Write'));evaluate('window.ravetUpdate({leds:{}})');assert(lamps.every(l=>l.dataset.on==='0'));
+evaluate('applyState({params:{12:1},leds:{run:1,"step-1":2},selection:{mode:3,editMode:1,group:0,track:0,section:"A",pattern:1,step:4}})');assert.equal(nodes.get('led-run').dataset.on,'1');assert.equal(nodes.get('led-step-1').dataset.on,'1');assert(nodes.get('status').textContent.includes('Pattern Write'));evaluate('applyState({leds:{}})');assert(lamps.every(l=>l.dataset.on==='0'));
 // Real host snapshots use one-based pattern numbers; every white key must form the CLEAR chord.
 for(const [i,key] of ['key-c','key-d','key-e','key-f','key-g','key-a','key-b','key-c-up'].entries()){
-  evaluate(`window.ravetUpdate({selection:{mode:3,editMode:0,group:3,track:6,section:"A",pattern:${i+1},step:1}})`);
+  evaluate(`applyState({selection:{mode:3,editMode:0,group:3,track:6,section:"A",pattern:${i+1},step:1}})`);
   assert(nodes.get('status').textContent.includes(`Pattern Write · IVA pattern ${i+1} · step 1`));
   const clear=nodes.get('function');clear.emit('pointerdown',{shiftKey:true});clear.emit('pointerup',{shiftKey:true});clear.emit('lostpointercapture');clear.emit('click',{detail:1,shiftKey:true});
   assert.deepStrictEqual(messages.splice(0).map(m=>JSON.parse(JSON.stringify(m))),[['press',key],['press','clear'],['release','clear'],['release',key]].map(([edge,key])=>({action:'button',key,edge,type:'panel'})));
@@ -45,11 +46,11 @@ for(const [i,key] of ['key-c','key-d','key-e','key-f','key-g','key-a','key-b','k
 }
 // Pattern Write submode buttons lock during RUN; local routing must agree with the editor.
 for(const editMode of [0,1,2]){
-  evaluate(`window.ravetUpdate({params:{12:1},selection:{mode:3,editMode:${editMode},group:3,track:6,section:"A",pattern:1,step:1}})`);
+  evaluate(`applyState({params:{12:1},selection:{mode:3,editMode:${editMode},group:3,track:6,section:"A",pattern:1,step:1}})`);
   for(const id of ['pitch-mode','clear','key-down','run-stop']){edge(id);assert.equal(evaluate('editMode'),editMode);}
   actions();
 }
-evaluate('window.ravetUpdate({params:{12:0},selection:{mode:3,editMode:2,group:3,track:6,section:"A",pattern:1,step:1}})');
+evaluate('applyState({params:{12:0},selection:{mode:3,editMode:2,group:3,track:6,section:"A",pattern:1,step:1}})');
 edge('key-down');assert.equal(evaluate('editMode'),0);actions();
 // Computer-keyboard shortcuts: physical codes, real holds for chords, repeats and Cmd ignored.
 function key(type,code,extra={}){for(const f of windowListeners[type]||[])f({code,repeat:false,shiftKey:false,metaKey:false,ctrlKey:false,altKey:false,target:null,preventDefault(){},stopPropagation(){},...extra});}
@@ -65,3 +66,17 @@ key('keydown','Space');key('keyup','Space');key('keydown','Period');key('keyup',
 assert.deepStrictEqual(actions().filter(a=>a[0]==='button').map(a=>a[1]),['run-stop','run-stop','tap','tap','key-back','key-back']);
 evaluate('selection=null');
 console.log('Panel wiring checks passed: edges, artwork bindings, sections, secondary keys, selectors, LEDs/status.');
+// Parameter edits from RAVET controls go to the client by key.
+const plugin=context.ravetPlugin;plugin.edits.length=0;
+evaluate("post({type:'begin',id:2,value:0});post({type:'value',id:2,value:0.25});post({type:'end',id:2,value:0});post({type:'edit',id:9,value:1});post({type:'edit',id:99,value:1})");
+assert.deepStrictEqual(plugin.edits,[['begin','cut_off_freq'],['update','cut_off_freq',0.25],['end','cut_off_freq'],['set','waveform',1]]);
+assert.equal(evaluate("post({type:'edit',id:1,value:NaN})"),false);
+// Host values (by key) and panel product messages combine into the page state.
+for(const f of plugin.listeners.values)f({values:{tuning:0.75,run:0},changed:{tuning:0.75}});
+assert.equal(evaluate('controls.get(1).current'),0.75);
+for(const f of plugin.listeners.product)f({leds:{run:1},selection:{mode:2,editMode:0,group:1,track:2,section:"B",pattern:4,step:3},running:true,error:null});
+assert.equal(nodes.get('led-run').dataset.on,'1');assert.equal(evaluate('run'),1);
+assert(nodes.get('status').textContent.startsWith('Pattern Play · IIB pattern 4 · step 3'));
+for(const f of plugin.listeners.product)f({leds:{},selection:null,running:false,error:'Panel queue full; repeat the edge'});
+assert.equal(nodes.get('status').textContent,'Panel queue full; repeat the edge');
+console.log('panel.js: all checks passed');

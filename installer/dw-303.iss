@@ -1,8 +1,8 @@
 ; DW-303 Windows installer (Inno Setup 6.3+), x64 only, per-machine.
 ;
 ;   VST3       -> {commoncf64}\VST3\DW-303.vst3            (whole bundle)
-;   CLAP       -> {commoncf64}\CLAP\DJW Audio\              (DW-303.clap + WebView2Loader.dll)
-;   Standalone -> {autopf}\DJW Audio\DW-303\                (DW-303.exe + WebView2Loader.dll)
+;   CLAP       -> {commoncf64}\CLAP\DJW Audio\              (DW-303.clap + "DW-303 notices")
+;   Standalone -> {autopf}\DJW Audio\DW-303\                (DW-303.exe; WebView2 loader linked statically)
 ;
 ; LICENSE.txt, THIRD-PARTY.txt and the uninstaller always go to the app folder.
 ; Build with installer\build-windows-installer.ps1, or by hand:
@@ -106,9 +106,8 @@ Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\VST3\DW-303.vst3\*"; DestDir: "{commoncf64}\VST3\DW-303.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\CLAP\DW-303.clap"; DestDir: "{commoncf64}\CLAP\{#Company}"; Components: clap; Flags: ignoreversion
-Source: "{#StageDir}\CLAP\WebView2Loader.dll"; DestDir: "{commoncf64}\CLAP\{#Company}"; Components: clap; Flags: ignoreversion
+Source: "{#StageDir}\CLAP\DW-303 notices\*"; DestDir: "{commoncf64}\CLAP\{#Company}\DW-303 notices"; Components: clap; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "{#StageDir}\Standalone\DW-303.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
-Source: "{#StageDir}\Standalone\WebView2Loader.dll"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\DW-303.exe"; WorkingDir: "{app}"; Components: standalone

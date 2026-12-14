@@ -64,7 +64,7 @@ allowed() {
     case "$1" in /*) ;; *) return 1 ;; esac
     case "$1" in */../*|*/./*|*/..|*/.) return 1 ;; esac
     case "$(basename "$1")" in
-        DW-303.vst3|DW-303.clap|dw-303.lv2|dw-303|dw-303.desktop) return 0 ;;
+        DW-303.vst3|DW-303.clap|"DW-303 notices"|dw-303.lv2|dw-303|dw-303.desktop) return 0 ;;
         DW-303|dw-303.png|LICENSE.txt|THIRD-PARTY.txt|README.txt|uninstall.sh|install-manifest.txt)
             [ "$(dirname "$1")" = "$LIB_DIR" ] ;;
         *) return 1 ;;

@@ -57,9 +57,6 @@ required=(
   "VST3/DW-303.vst3/Contents/$ARCH-linux/DW-303.so"
   CLAP/DW-303.clap
   LV2/dw-303.lv2/manifest.ttl
-  LV2/dw-303.lv2/dw-303.ttl
-  LV2/dw-303.lv2/dw-303.so
-  LV2/dw-303.lv2/LICENSE.txt
   Standalone/DW-303
 )
 missing=()
@@ -75,6 +72,7 @@ rm -rf "$WORK" "$TARBALL"
 mkdir -p "$STAGE/VST3" "$STAGE/CLAP" "$STAGE/LV2" "$STAGE/Standalone"
 cp -R "$PLUGINS/VST3/DW-303.vst3" "$STAGE/VST3/"
 cp "$PLUGINS/CLAP/DW-303.clap" "$STAGE/CLAP/"
+[[ ! -d "$PLUGINS/CLAP/DW-303 notices" ]] || cp -R "$PLUGINS/CLAP/DW-303 notices" "$STAGE/CLAP/"
 cp -R "$PLUGINS/LV2/dw-303.lv2" "$STAGE/LV2/"
 cp "$PLUGINS/Standalone/DW-303" "$STAGE/Standalone/"
 [[ ! -f "$PLUGINS/Standalone/dw-303.png" ]] || cp "$PLUGINS/Standalone/dw-303.png" "$STAGE/Standalone/"

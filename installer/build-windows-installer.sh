@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # DW-303 Windows installer from Linux: Inno Setup under Wine, from the bundles
 # staged by `python3 scripts/bundle-plugins.py --cross-windows` (target/plugins-windows).
-# installer/windows/cross.Dockerfile provides MinGW-w64, Wine and Inno Setup.
+# The cross-build uses RAVET's cargo-xwin path (clang-cl, lld-link, Wine); see
+# docs/plugins.md. Inno Setup runs under Wine.
 #
 #   installer/build-windows-installer.sh [--skip-build]
 #
@@ -33,9 +34,9 @@ OUT="$TARGET/installer"
 
 (( skip_build )) || python3 "$ROOT/scripts/bundle-plugins.py" --cross-windows
 
+# RAVET links the WebView2 loader statically: no WebView2Loader.dll is staged.
 required=(LICENSE.txt THIRD-PARTY.txt VST3/DW-303.vst3/Contents/x86_64-win/DW-303.vst3
-  VST3/DW-303.vst3/Contents/x86_64-win/WebView2Loader.dll CLAP/DW-303.clap CLAP/WebView2Loader.dll
-  Standalone/DW-303.exe Standalone/WebView2Loader.dll)
+  CLAP/DW-303.clap Standalone/DW-303.exe)
 for f in "${required[@]}"; do
   [[ -f "$STAGE/$f" ]] || { echo "missing $STAGE/$f" >&2; exit 1; }
 done
