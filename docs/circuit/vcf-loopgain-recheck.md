@@ -105,9 +105,11 @@ level was measured at RES 0, 0.5 and 1.
 | 0.8 | −10.2 dB |
 | 1.0 | −10.0 dB |
 
-The measured passband drop at RES max is **−8 to −10 dB**. That matches the
-**as-printed DC loop gain (≈1.9, which predicts −9 dB)**. It contradicts the
-R110 = 22K hypothesis, which predicts about −24 dB.
+The measured passband drop at RES max is **−8 to −10 dB**.
+
+> **Corrected 2026-12-22.** This section originally said that the drop matched the
+> printed 2.2K and contradicted R110 = 22K. That was wrong: see "Correction" below.
+> The R110 = 22K hypothesis is open again.
 
 The TD-3 nevertheless shows a strong resonant peak, +19 to +35 dB above the
 saw-compensated fundamental. So the strong peak does not come from a large DC
@@ -119,3 +121,29 @@ Next step: re-derive the ladder's small-signal model from the actual transistor
 wiring. That includes the Q22 top pair, the Q12 bottom pair driven differentially
 as current sources, and base currents and loading. Then check whether a loop gain
 of 1.9 can produce a peak of about 16 dB above the fed-back passband.
+
+## Correction: the fundamental does not rule out 22K (2026-12-22)
+
+The −9 dB and −24 dB predictions above are **DC** loop-gain figures. The measurement
+is at 32.6 Hz, where the coupling capacitors, mainly C25/C27 into Q21's base loading,
+already reduce and phase-shift the feedback. The two cannot be compared directly.
+
+Running the current `dw303-vcf` model with a 32.6 Hz saw (0.01 to 8 V peak to peak)
+and ladder currents from 4 to 128 µA gives this RES 0 → 1 change at the fundamental,
+at the VCF output:
+
+| Q21 collector load | Q21 gain | Change at 32.6 Hz |
+|---|---|---|
+| 2.2K as printed, no correction | 11.3 V/V | about −1 to −3 dB |
+| 2.2K with the fitted 9.0 correction | 101.9 V/V | about −13 to −16 dB |
+| 22K, no correction | 113.2 V/V | about −13 to −17 dB |
+| TD-3, measured at the audio output | | −8.2 to −10.2 dB |
+
+- The measured drop does not support the printed 2.2K and does not exclude 22K.
+- It does not confirm 22K either: neither value reproduces the measurement here. The
+  other components were fitted with the 9.0 correction in place, and the simulation
+  covers the VCF only, not the VCA and output stage.
+- 22K alone gives nearly the same gain as the fitted correction, so it could explain
+  most of it. Measuring R110, or the DC level at Q19's emitter, would settle it.
+
+An independent TB-303 emulation developer reported the error.
